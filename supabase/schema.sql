@@ -165,6 +165,9 @@ create table if not exists letters (
   created_at timestamptz not null default now()
 );
 
+-- precise date+time unlock ("open after this moment") — unlock_date stays for old rows
+alter table letters add column if not exists unlock_at timestamptz;
+
 -- Per-visit itinerary: what we'll do when we're finally together
 create table if not exists itinerary_items (
   id bigint generated always as identity primary key,

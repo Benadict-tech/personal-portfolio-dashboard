@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
+
+const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 import {
   Heart, Lock, LockOpen, Mail, MailOpen, PenLine, Send, Trash, X,
 } from "lucide-react";
@@ -17,7 +20,8 @@ import { runQuery, useTable } from "@/lib/db";
 import { usePeople } from "@/lib/people";
 import { otherSlot } from "@/lib/identity";
 import { letterUnlocked, unlockHint } from "@/lib/letters";
-import { MOODS, moodByKey, timeAgo } from "@/lib/moods";
+import { useNow } from "@/lib/program";
+import { MOODS, moodByKey, moodInfo, moodKeyFor, timeAgo } from "@/lib/moods";
 import { heartConfetti } from "@/lib/confetti";
 import { useToast } from "@/lib/toast";
 
@@ -28,10 +32,13 @@ export default function LettersPage() {
   const [showForm, setShowForm] = useState(false);
   const [opening, setOpening] = useState(null);
   const toast = useToast();
+  const now = useNow(30_000);
 
   const myMood = me && moods.find((m) => m.slot === me.slot)?.mood;
   const mySlot = me?.slot || "a";
   const forMe = letters.filter((l) => l.written_by === otherSlot(mySlot));
+  const unopened = forMe.filter((l) => !l.opened);
+  const wall = forMe.filter((l) => l.opened);
   const byMe = letters.filter((l) => l.written_by === mySlot);
 
   const openLetter = async (l) => {
@@ -82,8 +89,8 @@ export default function LettersPage() {
         </h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <AnimatePresence initial={false}>
-            {forMe.map((l) => {
-              const unlocked = letterUnlocked(l, myMood);
+            {unopened.map((l) => {
+              const unlocked = letterUnlocked(l, myMood, now);
               return (
                 <motion.div
                   key={l.id}
@@ -91,20 +98,9 @@ export default function LettersPage() {
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.95 }}
-                  className={`card p-5 relative ${unlocked && !l.opened ? "ring-2 ring-rose-deep/40" : ""}`}
+                  className={`card p-5 relative ${unlocked ? "ring-2 ring-rose-deep/40" : ""}`}
                 >
-                  {l.opened ? (
-                    <div>
-                      <div className="flex items-center gap-2 text-xs font-bold text-rose-deep uppercase tracking-wide">
-                        <MailOpen size={14} /> Opened {l.opened_at && `· ${timeAgo(l.opened_at)}`}
-                      </div>
-                      <h3 className="mt-2 font-bold text-wine">{l.title}</h3>
-                      <p className="mt-2 text-sm whitespace-pre-wrap leading-relaxed">{l.body}</p>
-                      <p className="mt-3 text-xs opacity-60">
-                        — with love, {partner?.name || "your partner"} {partner?.emoji || "💗"}
-                      </p>
-                    </div>
-                  ) : unlocked ? (
+                  {unlocked ? (
                     <button onClick={() => openLetter(l)} className="w-full text-center">
                       <motion.div
                         animate={{ scale: [1, 1.08, 1], rotate: [0, -3, 3, 0] }}
@@ -117,7 +113,7 @@ export default function LettersPage() {
                       <div className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-linear-to-r from-rose to-rose-deep text-on-accent text-sm font-bold">
                         <LockOpen size={14} /> It&apos;s time — open me
                       </div>
-                      <p className="mt-2 text-xs opacity-60">{unlockHint(l, moodByKey)}</p>
+                      <p className="mt-2 text-xs opacity-60">{unlockHint(l, moodByKey, now)}</p>
                     </button>
                   ) : (
                     <div className="text-center">
@@ -129,20 +125,49 @@ export default function LettersPage() {
                       <div className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blush text-wine/60 text-sm font-semibold">
                         <Lock size={13} /> Sealed with a kiss
                       </div>
-                      <p className="mt-2 text-xs opacity-60">{unlockHint(l, moodByKey)}</p>
+                      <p className="mt-2 text-xs opacity-60">{unlockHint(l, moodByKey, now)}</p>
                     </div>
                   )}
                 </motion.div>
               );
             })}
           </AnimatePresence>
-          {!forMe.length && (
+          {!unopened.length && (
             <p className="text-sm opacity-50 py-6 sm:col-span-2 text-center">
               No letters waiting yet — maybe ask them to write you one? 🥺
             </p>
           )}
         </div>
       </div>
+
+      {/* memory wall — opened letters hung on a string */}
+      {wall.length > 0 && (
+        <div className="mt-10">
+          <h2 className="font-bold text-wine text-lg flex items-center gap-2">
+            <MailOpen size={18} className="text-rose-deep" /> On our memory wall 🧺
+          </h2>
+          <div className="card mt-4 px-4 pt-1 pb-6 overflow-x-auto">
+            <div className="relative min-w-max">
+              {/* the twine */}
+              <div className="h-0.5 bg-amber-900/30 rounded-full" />
+              <div className="flex items-start justify-center gap-6 sm:gap-10 px-2">
+                {wall.map((l, i) => (
+                  <HangingLetter
+                    key={l.id}
+                    letter={l}
+                    rotate={[-5, 4, -3, 6, -4, 3][i % 6]}
+                    string={14 + (i % 3) * 10}
+                    onOpen={() => setOpening(l)}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+          <p className="mt-2 text-xs opacity-50 text-center">
+            every letter you&apos;ve opened stays hanging here — tap one to read it again
+          </p>
+        </div>
+      )}
 
       {/* outgoing */}
       {byMe.length > 0 && (
@@ -159,7 +184,7 @@ export default function LettersPage() {
                   <div className="text-xs opacity-60">
                     {l.opened
                       ? `Opened by ${partner?.name || "them"} ${l.opened_at ? `· ${timeAgo(l.opened_at)}` : ""}`
-                      : unlockHint(l, moodByKey)}
+                      : unlockHint(l, moodByKey, now)}
                   </div>
                 </div>
                 <ConfirmDelete
@@ -223,16 +248,57 @@ export default function LettersPage() {
   );
 }
 
+// a little letter pegged to the twine — sways gently, tap to re-read
+function HangingLetter({ letter, rotate = 0, string = 14, onOpen }) {
+  return (
+    <motion.button
+      onClick={onOpen}
+      initial={{ rotate }}
+      animate={{ rotate: [rotate - 1.4, rotate + 1.4, rotate - 1.4] }}
+      transition={{ duration: 4 + (letter.id % 3), repeat: Infinity, ease: "easeInOut" }}
+      style={{ transformOrigin: "top center" }}
+      className="w-24 sm:w-28 cursor-pointer"
+      title={letter.title}
+    >
+      <div className="mx-auto w-px bg-amber-900/30" style={{ height: string }} />
+      <div className="relative">
+        {/* clothespin */}
+        <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-2.5 h-5 rounded-sm bg-amber-700/80 shadow-sm z-10" />
+        <div className="bg-[#f7ecd7] rounded-md shadow-md ring-1 ring-amber-900/15 p-2 pt-3 text-center">
+          <div className="text-2xl">💝</div>
+          <p className="mt-1 text-[10px] font-bold text-wine leading-tight line-clamp-2">
+            {letter.title}
+          </p>
+          <p className="mt-1 text-[8px] text-wine/50">
+            {letter.opened_at ? timeAgo(letter.opened_at) : "opened"}
+          </p>
+        </div>
+      </div>
+    </motion.button>
+  );
+}
+
 function LetterForm({ onClose, refresh, me }) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [unlockType, setUnlockType] = useState("mood");
   const [mood, setMood] = useState("missing");
-  const [date, setDate] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [day, setDay] = useState("");
+  const [time, setTime] = useState("");
   const toast = useToast();
 
+  // lock page scroll while the mood picker is open
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [pickerOpen]);
+
   const valid =
-    title.trim() && body.trim() && (unlockType === "mood" ? mood : date);
+    title.trim() && body.trim() && (unlockType === "mood" ? mood : day && time);
+  const moodInfoPicked = moodInfo(mood);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -244,7 +310,8 @@ function LetterForm({ onClose, refresh, me }) {
         body: body.trim(),
         unlock_type: unlockType,
         unlock_mood: unlockType === "mood" ? mood : null,
-        unlock_date: unlockType === "date" ? date : null,
+        unlock_date: null,
+        unlock_at: unlockType === "date" ? new Date(`${day}T${time}`).toISOString() : null,
       }),
       toast,
       "Letter sealed with a kiss 💋"
@@ -265,85 +332,205 @@ function LetterForm({ onClose, refresh, me }) {
         onSubmit={submit}
         onClick={(e) => e.stopPropagation()}
         initial={{ scale: 0.9, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 20 }}
-        className="card w-full max-w-md p-6 max-h-[90vh] overflow-y-auto"
+        className="card w-full max-w-lg p-6 sm:p-7 max-h-[90vh] overflow-y-auto relative"
       >
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-wine text-lg">Write a letter</h3>
+        {/* wax-seal header */}
+        <div className="flex items-start justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-full bg-linear-to-br from-rose to-rose-deep text-on-accent flex items-center justify-center text-lg shadow-md shrink-0">
+              💌
+            </div>
+            <div>
+              <h3 className="font-romantic text-2xl text-wine leading-tight">Write a letter</h3>
+              <p className="text-xs opacity-60">sealed until the right moment finds them</p>
+            </div>
+          </div>
           <button type="button" onClick={onClose} className="text-rose-deep/60 hover:text-rose-deep">
             <X size={18} />
           </button>
         </div>
 
-        <div className="mt-4 flex gap-2">
-          <input
-            autoFocus
-            className="input-love"
-            placeholder="Open when you miss me…"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          <VoiceButton onResult={(t) => setTitle((v) => appendVoice(v, t))} />
-        </div>
-        <div className="relative mt-3">
+        {/* title */}
+        <label className="mt-6 block">
+          <span className="text-xs font-bold uppercase tracking-wide text-wine/70">Title</span>
+          <div className="mt-1.5 flex items-center gap-2">
+            <input
+              autoFocus
+              className="input-love flex-1"
+              placeholder="Open when you miss me…"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+            <VoiceButton onResult={(t) => setTitle((v) => appendVoice(v, t))} />
+          </div>
+        </label>
+
+        {/* body */}
+        <label className="mt-4 block">
+          <span className="flex items-center justify-between text-xs font-bold uppercase tracking-wide text-wine/70">
+            Your letter
+            <VoiceButton onResult={(t) => setBody((v) => appendVoice(v, t))} />
+          </span>
           <textarea
-            className="input-love h-36 resize-none pr-11"
+            className="input-love mt-1.5 h-36 resize-none font-serif italic"
             placeholder="Pour your heart out… they'll read this exactly when they need it."
             value={body}
             onChange={(e) => setBody(e.target.value)}
           />
-          <VoiceButton
-            className="absolute right-1.5 top-1.5"
-            onResult={(t) => setBody((v) => appendVoice(v, t))}
-          />
-        </div>
+        </label>
 
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setUnlockType("mood")}
-            className={`py-2.5 rounded-xl text-sm font-semibold border-2 transition-all ${
-              unlockType === "mood" ? "border-rose-deep bg-blush text-wine" : "border-line opacity-70"
-            }`}
-          >
-            🥺 When they feel…
-          </button>
-          <button
-            type="button"
-            onClick={() => setUnlockType("date")}
-            className={`py-2.5 rounded-xl text-sm font-semibold border-2 transition-all ${
-              unlockType === "date" ? "border-rose-deep bg-blush text-wine" : "border-line opacity-70"
-            }`}
-          >
-            📅 On a special date
-          </button>
+        {/* unlock choice */}
+        <div className="mt-5">
+          <span className="text-xs font-bold uppercase tracking-wide text-wine/70">
+            When should it open?
+          </span>
+          <div className="mt-1.5 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setUnlockType("mood")}
+              className={`rounded-2xl border-2 p-3 text-left transition-all ${
+                unlockType === "mood"
+                  ? "border-rose-deep bg-blush text-wine shadow-sm"
+                  : "border-line opacity-70 hover:opacity-100"
+              }`}
+            >
+              <span className="text-xl">🥺</span>
+              <span className="block mt-1 text-sm font-bold">When they feel…</span>
+              <span className="block text-[11px] opacity-60">unlocks on their mood</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUnlockType("date")}
+              className={`rounded-2xl border-2 p-3 text-left transition-all ${
+                unlockType === "date"
+                  ? "border-rose-deep bg-blush text-wine shadow-sm"
+                  : "border-line opacity-70 hover:opacity-100"
+              }`}
+            >
+              <span className="text-xl">📅</span>
+              <span className="block mt-1 text-sm font-bold">At a moment</span>
+              <span className="block text-[11px] opacity-60">unlocks on a date &amp; time</span>
+            </button>
+          </div>
         </div>
 
         {unlockType === "mood" ? (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {MOODS.map((m) => (
-              <button
-                type="button"
-                key={m.key}
-                onClick={() => setMood(m.key)}
-                title={m.label}
-                className={`w-10 h-10 rounded-xl text-xl border-2 transition-all ${
-                  mood === m.key ? "border-rose-deep bg-blush scale-110" : "border-line opacity-70 hover:opacity-100"
-                }`}
+          <div className="mt-3">
+            {/* same picker the home page uses */}
+            <button
+              type="button"
+              onClick={() => setPickerOpen(true)}
+              className={`w-full flex items-center gap-3 rounded-2xl border-2 p-3 text-left transition-all ${
+                moodInfoPicked
+                  ? "border-rose-deep/60 bg-blush/60 hover:bg-blush"
+                  : "border-dashed border-line hover:border-rose"
+              }`}
+            >
+              <span className="text-3xl shrink-0">{moodInfoPicked?.emoji || "💭"}</span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-bold text-wine truncate">
+                  {moodInfoPicked
+                    ? `Opens when they feel ${moodInfoPicked.label || "this"}`
+                    : "Tap to pick the mood"}
+                </span>
+                <span className="block text-[11px] opacity-60">
+                  the letter waits for that exact feeling
+                </span>
+              </span>
+              <span className="text-xs font-semibold text-rose-deep shrink-0">
+                {moodInfoPicked ? "Change" : "Pick"}
+              </span>
+            </button>
+
+            {pickerOpen && (
+              <div
+                className="fixed inset-0 z-[60] flex items-center justify-center bg-(--overlay) p-4"
+                onClick={() => setPickerOpen(false)}
               >
-                {m.emoji}
-              </button>
-            ))}
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.92, y: 20 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  transition={{ type: "spring", stiffness: 260, damping: 24 }}
+                  className="card w-full max-w-sm overflow-hidden overscroll-contain shadow-2xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between px-4 py-2.5 border-b border-line">
+                    <span className="text-sm font-bold text-wine">
+                      Pick the mood{moodInfoPicked ? ` · now ${moodInfoPicked.emoji}` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPickerOpen(false)}
+                      className="text-rose-deep/60 hover:text-rose-deep transition-colors"
+                      aria-label="Close emoji picker"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                  <div className="px-4 pt-3 grid grid-cols-5 gap-1.5">
+                    {MOODS.map((m) => (
+                      <button
+                        type="button"
+                        key={m.key}
+                        onClick={() => { setMood(m.key); setPickerOpen(false); }}
+                        title={m.label}
+                        className={`flex flex-col items-center gap-0.5 py-1.5 rounded-xl border-2 text-xl transition-all ${
+                          mood === m.key
+                            ? "border-rose-deep bg-blush"
+                            : "border-transparent hover:border-rose/50 hover:bg-blush/50"
+                        }`}
+                      >
+                        {m.emoji}
+                        <span className="text-[9px] font-semibold opacity-70 leading-none">
+                          {m.label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mx-4 mt-2 mb-1 flex items-center gap-2 text-[11px] font-semibold opacity-50">
+                    <span className="flex-1 border-t border-line" /> or pick anything
+                    <span className="flex-1 border-t border-line" />
+                  </div>
+                  <EmojiPicker
+                    onEmojiClick={(d) => { setMood(moodKeyFor(d.emoji)); setPickerOpen(false); }}
+                    lazyLoadEmojis
+                    width="100%"
+                    height={440}
+                    searchPlaceHolder="Search moods…"
+                  />
+                </motion.div>
+              </div>
+            )}
           </div>
         ) : (
-          <input
-            type="date"
-            className="input-love mt-3"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
+          <div className="mt-3 rounded-2xl border border-line p-4 bg-blush/40">
+            <div className="grid grid-cols-2 gap-3">
+              <label>
+                <span className="text-xs font-bold uppercase tracking-wide text-wine/70">Date</span>
+                <input
+                  type="date"
+                  className="input-love mt-1.5"
+                  value={day}
+                  onChange={(e) => setDay(e.target.value)}
+                />
+              </label>
+              <label>
+                <span className="text-xs font-bold uppercase tracking-wide text-wine/70">Time</span>
+                <input
+                  type="time"
+                  className="input-love mt-1.5"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                />
+              </label>
+            </div>
+            <p className="mt-2.5 text-xs opacity-60">
+              it stays sealed until this exact moment — then it unlocks itself ✨
+            </p>
+          </div>
         )}
 
-        <button className="btn-love w-full justify-center mt-5" disabled={!valid}>
+        <button className="btn-love w-full justify-center mt-6" disabled={!valid}>
           <Heart size={15} className="fill-current" /> Seal it with a kiss
         </button>
       </motion.form>

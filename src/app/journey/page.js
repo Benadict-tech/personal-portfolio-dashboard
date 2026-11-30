@@ -41,12 +41,13 @@ export default function JourneyPage() {
 
   const [date, setDate] = useState(null);
   const [tab, setTab] = useState("today");
+  const [whose, setWhose] = useState("both");
   const slot = me?.slot || "a";
   const partnerSlot = otherSlot(slot);
   const selected = date || todayStr();
 
   const { tasks: myTasks, refresh: refreshMine } = useDayTasks(slot, selected);
-  const { tasks: theirTasks } = useDayTasks(partnerSlot, todayStr());
+  const { tasks: theirTasks } = useDayTasks(partnerSlot, selected);
   const { tasks: myAll } = useAllTasks(slot);
   const { tasks: partnerAll } = useAllTasks(partnerSlot);
   useMissedSweep(slot);
@@ -176,7 +177,56 @@ export default function JourneyPage() {
               </div>
             ) : (
               <>
-                <DayChecklist tasks={myTasks} editable={Boolean(me)} onChanged={refreshMine} />
+                {/* whose checklist — both by default so each of you sees the other */}
+                <div className="flex gap-1.5">
+                  {[
+                    { key: "mine", label: `${mePerson?.name || "Me"}'s list` },
+                    { key: "theirs", label: `${partner?.name || "Partner"}'s list` },
+                    { key: "both", label: "Side by side 💞" },
+                  ].map((o) => (
+                    <button
+                      key={o.key}
+                      onClick={() => setWhose(o.key)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                        whose === o.key ? "btn-love" : "bg-blush text-wine hover:bg-line"
+                      }`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div
+                  className={
+                    whose === "both"
+                      ? "grid gap-6 md:grid-cols-2 md:divide-x md:divide-line"
+                      : ""
+                  }
+                >
+                  {whose !== "theirs" && (
+                    <div className={whose === "both" ? "md:pr-6" : ""}>
+                      {whose === "both" && (
+                        <p className="mb-3 text-xs font-bold text-wine flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full" style={{ background: "var(--accent)" }} />
+                          {mePerson?.name || "You"} {mePerson?.emoji}
+                        </p>
+                      )}
+                      <DayChecklist tasks={myTasks} editable={Boolean(me)} onChanged={refreshMine} />
+                    </div>
+                  )}
+                  {whose !== "mine" && (
+                    <div className={whose === "both" ? "md:pl-6" : ""}>
+                      {whose === "both" && (
+                        <p className="mb-3 text-xs font-bold text-wine flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-rose" />
+                          {partner?.name || "Partner"} {partner?.emoji}
+                          <span className="font-normal opacity-50">· peek, don&apos;t touch</span>
+                        </p>
+                      )}
+                      <DayChecklist tasks={theirTasks} editable={false} />
+                    </div>
+                  )}
+                </div>
                 {myTasks.length === 0 && me && (
                   <div className="text-center pt-2">
                     <button onClick={() => seed()} disabled={seeding} className="btn-ghost text-xs">
