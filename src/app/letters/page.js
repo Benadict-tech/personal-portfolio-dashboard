@@ -309,7 +309,7 @@ function LetterForm({ onClose, refresh, me }) {
         title: title.trim(),
         body: body.trim(),
         unlock_type: unlockType,
-        unlock_mood: unlockType === "mood" ? mood : null,
+        unlock_mood: unlockType === "mood" ? mood : "missing",
         unlock_date: null,
         unlock_at: unlockType === "date" ? new Date(`${day}T${time}`).toISOString() : null,
       }),
@@ -444,7 +444,7 @@ function LetterForm({ onClose, refresh, me }) {
 
             {pickerOpen && (
               <div
-                className="fixed inset-0 z-[60] flex items-center justify-center bg-(--overlay) p-4"
+                className="fixed inset-0 z-60 flex items-center justify-center bg-(--overlay) p-4"
                 onClick={() => setPickerOpen(false)}
               >
                 <motion.div
