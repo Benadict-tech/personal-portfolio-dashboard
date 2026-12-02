@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 
 const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 import {
-  Heart, Lock, LockOpen, Mail, MailOpen, PenLine, Send, Trash, X,
+  Heart, Lock, LockOpen, Mail, MailOpen, Pencil, PenLine, Send, Trash, X,
 } from "lucide-react";
 import ConfirmDelete from "@/components/ConfirmDelete";
 import { Page } from "@/components/Motion";
@@ -29,7 +29,8 @@ export default function LettersPage() {
   const { me, mePerson, partner } = usePeople();
   const { rows: letters, refresh } = useTable("letters");
   const { rows: moods } = useTable("moods", { order: "updated_at" });
-  const [showForm, setShowForm] = useState(false);
+  // undefined = closed · null = new letter · letter object = editing it
+  const [formLetter, setFormLetter] = useState(undefined);
   const [opening, setOpening] = useState(null);
   const toast = useToast();
   const now = useNow(30_000);
@@ -87,7 +88,7 @@ export default function LettersPage() {
       />
 
       <div className="mt-6 text-center">
-        <button className="btn-love" onClick={() => setShowForm(true)} disabled={!me}>
+        <button className="btn-love" onClick={() => setFormLetter(null)} disabled={!me}>
           <PenLine size={15} /> Write a letter
         </button>
       </div>
@@ -199,6 +200,13 @@ export default function LettersPage() {
                     for {partner?.name || "them"} {partner?.emoji || ""} · {unlockHint(l, moodByKey, now)}
                   </div>
                 </div>
+                <button
+                  onClick={() => setFormLetter(l)}
+                  title="Edit & reschedule"
+                  className="text-rose/60 hover:text-rose-deep transition-colors"
+                >
+                  <Pencil size={14} />
+                </button>
                 <ConfirmDelete
                   onConfirm={() => removeLetter(l.id)}
                   label={l.title}
@@ -253,8 +261,13 @@ export default function LettersPage() {
       </AnimatePresence>
 
       <AnimatePresence>
-        {showForm && (
-          <LetterForm onClose={() => setShowForm(false)} refresh={refresh} me={me} />
+        {formLetter !== undefined && (
+          <LetterForm
+            letter={formLetter}
+            onClose={() => setFormLetter(undefined)}
+            refresh={refresh}
+            me={me}
+          />
         )}
       </AnimatePresence>
     </Page>
@@ -294,14 +307,29 @@ function HangingLetter({ letter, writer, rotate = 0, string = 14, onOpen }) {
   );
 }
 
-function LetterForm({ onClose, refresh, me }) {
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [unlockType, setUnlockType] = useState("mood");
-  const [mood, setMood] = useState("missing");
+// local YYYY-MM-DD / HH:MM parts for the date+time pickers
+const localParts = (ts) => {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, "0");
+  return {
+    day: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`,
+    time: `${p(d.getHours())}:${p(d.getMinutes())}`,
+  };
+};
+
+function LetterForm({ onClose, refresh, me, letter }) {
+  const editing = Boolean(letter);
+  const [title, setTitle] = useState(letter?.title || "");
+  const [body, setBody] = useState(letter?.body || "");
+  const [unlockType, setUnlockType] = useState(letter?.unlock_type || "mood");
+  const [mood, setMood] = useState(letter?.unlock_mood || "missing");
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [day, setDay] = useState("");
-  const [time, setTime] = useState("");
+  const [day, setDay] = useState(
+    letter?.unlock_at ? localParts(letter.unlock_at).day : letter?.unlock_date || ""
+  );
+  const [time, setTime] = useState(
+    letter?.unlock_at ? localParts(letter.unlock_at).time : ""
+  );
   const toast = useToast();
 
   // lock page scroll while the mood picker is open
@@ -319,18 +347,21 @@ function LetterForm({ onClose, refresh, me }) {
   const submit = async (e) => {
     e.preventDefault();
     if (!valid || !supabase) return;
+    const payload = {
+      title: title.trim(),
+      body: body.trim(),
+      unlock_type: unlockType,
+      unlock_mood: unlockType === "mood" ? mood : "missing",
+      unlock_date: null,
+      unlock_at: unlockType === "date" ? new Date(`${day}T${time}`).toISOString() : null,
+    };
+    const q = editing
+      ? supabase.from("letters").update(payload).eq("id", letter.id)
+      : supabase.from("letters").insert({ ...payload, written_by: me.slot });
     const ok = await runQuery(
-      supabase.from("letters").insert({
-        written_by: me.slot,
-        title: title.trim(),
-        body: body.trim(),
-        unlock_type: unlockType,
-        unlock_mood: unlockType === "mood" ? mood : "missing",
-        unlock_date: null,
-        unlock_at: unlockType === "date" ? new Date(`${day}T${time}`).toISOString() : null,
-      }),
+      q,
       toast,
-      "Letter sealed with a kiss 💋"
+      editing ? "Letter updated & resealed 💋" : "Letter sealed with a kiss 💋"
     );
     if (ok) {
       refresh();
@@ -357,8 +388,14 @@ function LetterForm({ onClose, refresh, me }) {
               💌
             </div>
             <div>
-              <h3 className="font-romantic text-2xl text-wine leading-tight">Write a letter</h3>
-              <p className="text-xs opacity-60">sealed until the right moment finds them</p>
+              <h3 className="font-romantic text-2xl text-wine leading-tight">
+                {editing ? "Edit the letter" : "Write a letter"}
+              </h3>
+              <p className="text-xs opacity-60">
+                {editing
+                  ? "change the words or reschedule the moment — still sealed"
+                  : "sealed until the right moment finds them"}
+              </p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="text-rose-deep/60 hover:text-rose-deep">
@@ -547,7 +584,8 @@ function LetterForm({ onClose, refresh, me }) {
         )}
 
         <button className="btn-love w-full justify-center mt-6" disabled={!valid}>
-          <Heart size={15} className="fill-current" /> Seal it with a kiss
+          <Heart size={15} className="fill-current" />
+          {editing ? " Save & reseal" : " Seal it with a kiss"}
         </button>
       </motion.form>
     </motion.div>
