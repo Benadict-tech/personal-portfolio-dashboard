@@ -36,10 +36,20 @@ export default function LettersPage() {
 
   const myMood = me && moods.find((m) => m.slot === me.slot)?.mood;
   const mySlot = me?.slot || "a";
-  const forMe = letters.filter((l) => l.written_by === otherSlot(mySlot));
-  const unopened = forMe.filter((l) => !l.opened);
-  const wall = forMe.filter((l) => l.opened);
-  const byMe = letters.filter((l) => l.written_by === mySlot);
+  const writerOf = (l) => (l.written_by === mySlot ? mePerson : partner);
+  // time order, not created order: sealed letters by unlock moment (soonest
+  // first, mood-locked last), the wall by when it was actually read
+  const byUnlockTime = (a, b) =>
+    new Date(a.unlock_at || a.unlock_date || "9999") - new Date(b.unlock_at || b.unlock_date || "9999");
+  const unopened = letters
+    .filter((l) => l.written_by === otherSlot(mySlot) && !l.opened)
+    .sort(byUnlockTime);
+  const wall = letters
+    .filter((l) => l.opened)
+    .sort((a, b) => new Date(b.opened_at || 0) - new Date(a.opened_at || 0));
+  const byMe = letters
+    .filter((l) => l.written_by === mySlot && !l.opened)
+    .sort(byUnlockTime);
 
   const openLetter = async (l) => {
     if (l.opened) {
@@ -110,6 +120,9 @@ export default function LettersPage() {
                         💌
                       </motion.div>
                       <h3 className="mt-3 font-bold text-wine">{l.title}</h3>
+                      <p className="mt-1 text-[11px] opacity-60">
+                        from {partner?.name || "your love"} {partner?.emoji || ""}
+                      </p>
                       <div className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-linear-to-r from-rose to-rose-deep text-on-accent text-sm font-bold">
                         <LockOpen size={14} /> It&apos;s time — open me
                       </div>
@@ -140,7 +153,7 @@ export default function LettersPage() {
         </div>
       </div>
 
-      {/* memory wall — opened letters hung on a string */}
+      {/* memory wall — every opened letter (both ways) hung on a string */}
       {wall.length > 0 && (
         <div className="mt-10">
           <h2 className="font-bold text-wine text-lg flex items-center gap-2">
@@ -155,6 +168,7 @@ export default function LettersPage() {
                   <HangingLetter
                     key={l.id}
                     letter={l}
+                    writer={writerOf(l)}
                     rotate={[-5, 4, -3, 6, -4, 3][i % 6]}
                     string={14 + (i % 3) * 10}
                     onOpen={() => setOpening(l)}
@@ -164,7 +178,7 @@ export default function LettersPage() {
             </div>
           </div>
           <p className="mt-2 text-xs opacity-50 text-center">
-            every letter you&apos;ve opened stays hanging here — tap one to read it again
+            every opened letter hangs here — newest first · tap one to read it again
           </p>
         </div>
       )}
@@ -178,13 +192,11 @@ export default function LettersPage() {
           <div className="mt-4 space-y-2">
             {byMe.map((l) => (
               <div key={l.id} className="card p-4 flex items-center gap-3">
-                <span className="text-2xl">{l.opened ? "💝" : "🔒"}</span>
+                <span className="text-2xl"></span>
                 <div className="flex-1">
                   <div className="font-semibold text-wine text-sm">{l.title}</div>
                   <div className="text-xs opacity-60">
-                    {l.opened
-                      ? `Opened by ${partner?.name || "them"} ${l.opened_at ? `· ${timeAgo(l.opened_at)}` : ""}`
-                      : unlockHint(l, moodByKey, now)}
+                    for {partner?.name || "them"} {partner?.emoji || ""} · {unlockHint(l, moodByKey, now)}
                   </div>
                 </div>
                 <ConfirmDelete
@@ -232,7 +244,8 @@ export default function LettersPage() {
                 </p>
               </div>
               <p className="mt-4 text-sm text-rose-deep text-center font-semibold">
-                — with all my love, {partner?.name || "your partner"} {partner?.emoji || "💗"}
+                — with all my love, {writerOf(opening)?.name || "your love"}{" "}
+                {writerOf(opening)?.emoji || "💗"}
               </p>
             </motion.div>
           </motion.div>
@@ -249,7 +262,7 @@ export default function LettersPage() {
 }
 
 // a little letter pegged to the twine — sways gently, tap to re-read
-function HangingLetter({ letter, rotate = 0, string = 14, onOpen }) {
+function HangingLetter({ letter, writer, rotate = 0, string = 14, onOpen }) {
   return (
     <motion.button
       onClick={onOpen}
@@ -269,8 +282,11 @@ function HangingLetter({ letter, rotate = 0, string = 14, onOpen }) {
           <p className="mt-1 text-[10px] font-bold text-wine leading-tight line-clamp-2">
             {letter.title}
           </p>
-          <p className="mt-1 text-[8px] text-wine/50">
-            {letter.opened_at ? timeAgo(letter.opened_at) : "opened"}
+          <p className="mt-1 text-[8px] text-wine/60 truncate">
+            from {writer?.name || "them"} {writer?.emoji || ""}
+          </p>
+          <p className="text-[8px] text-wine/40">
+            read {letter.opened_at ? timeAgo(letter.opened_at) : ""}
           </p>
         </div>
       </div>
